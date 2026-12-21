@@ -197,8 +197,8 @@ func TestRunWithOptionsRejectsFinalRoutePlanMismatchBeforeStatefileAuthority(
 		assessment,
 		runOptions{
 			physicalStateCodec:   statefile.DefaultPhysicalCodec(),
-			preparedContinuation: applyContinuationPlan{finalRoutePlan: preparedRoutes},
-			currentContinuation:  applyContinuationPlan{finalRoutePlan: currentRoutes},
+			preparedContinuation: applyContinuationPlan{available: true, finalRoutePlan: preparedRoutes},
+			currentContinuation:  applyContinuationPlan{available: true, finalRoutePlan: currentRoutes},
 		},
 	)
 	if err == nil {

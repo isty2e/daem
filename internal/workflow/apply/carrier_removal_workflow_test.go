@@ -18,7 +18,6 @@ import (
 	assurancepostcondition "github.com/isty2e/daem/internal/assurance/postcondition"
 	mutationfs "github.com/isty2e/daem/internal/effect/mutation/filesystem"
 	"github.com/isty2e/daem/internal/effect/mutation/rootedpath"
-	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/realization/effectpostcondition"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/subprocess"
@@ -75,7 +74,7 @@ func TestGlobalRetirementProgressDistinguishesPossibleFromConfirmedSuccessor(t *
 			if err == nil || len(result.GlobalClaims.Claims()) != 0 {
 				t.Fatalf("retirement: claims=%d err=%v", len(result.GlobalClaims.Claims()), err)
 			}
-			phase := carrierHandoffPhaseResult{retired: runResult{StatePath: input.StatePath, State: result.State, GlobalCarrierClaims: result.GlobalClaims}}
+			phase := carrierHandoffPhaseResult{retired: runResult{StatePath: fixture.statePath, State: result.State, GlobalCarrierClaims: result.GlobalClaims}}
 			progress := carrierHandoffProgressFor(phase, input.Actions, false, err)
 			want := 1
 			if uncertain {
@@ -141,44 +140,8 @@ func TestRunScheduledCarrierRemovalsRejectsUnavailableProjectRootBeforeBinding(
 	}
 }
 
-func TestRunScheduledCarrierRemovalsRejectsUnderConsumedPlan(t *testing.T) {
-	fixture := newWorkflowFixture(t, target.ScopeProject)
-	input := fixture.input(t)
-	plan := scheduledCarrierRemovalTestPlan(t, input.Actions)
-	facts, err := applyCarrierScheduleFacts(input.Actions)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var builder operationplan.EffectStructureBuilder
-	statefile := &applyStatefileSchedule{builder: &builder}
-	segment := compileApplyCarrierRemovalSchedules(&builder, statefile, facts)
-	structure, err := builder.Compile(builder.ForwardPhase(
-		"apply/carrier-removals",
-		operationplan.EffectSequence(
-			segment,
-			builder.Step("apply/carrier-removals/unconsumed", operationplan.EffectStepNoOp),
-		),
-	))
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan.carrierRemovalStructure = structure
-
-	result, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
-	if err == nil {
-		t.Fatal("under-consumed carrier-removal plan returned nil error")
-	}
-	if result.ActionCount != 1 || fixture.executorCalls != 1 {
-		t.Fatalf(
-			"under-consumed result = actions %d calls %d, want completed action before cursor refusal",
-			result.ActionCount,
-			fixture.executorCalls,
-		)
-	}
-}
-
 func runCarrierRemovals(ctx context.Context, input carrierRemovalInput) (carrierRemovalResult, error) {
-	facts, err := applyCarrierScheduleFacts(input.Actions)
+	facts, err := applyCarrierScheduleFactsForOwner(input.Actions, projectCarrierRetirementCore)
 	if err != nil {
 		return carrierRemovalResult{}, err
 	}
@@ -194,7 +157,7 @@ func scheduledCarrierRemovalTestPlan(
 	actions []carrierabsence.Action,
 ) applyContinuationPlan {
 	t.Helper()
-	facts, err := applyCarrierScheduleFacts(actions)
+	facts, err := applyCarrierScheduleFactsForOwner(actions, projectCarrierRetirementCore)
 	if err != nil {
 		t.Fatal(err)
 	}

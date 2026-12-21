@@ -99,7 +99,7 @@ func TestInvocationStateCodecPreservesNativeStateAroundHostRoute(t *testing.T) {
 		},
 	})
 	next, _, records, err := runHostRoutesAndPersistAttemptRecords(t.Context(), paths,
-		paths.StatefilePath, current, planned.planned.assessment.Owner,
+		current, planned.planned.assessment.Owner,
 		planned.planned.assessment.GlobalCarrierClaims, options)
 	if err != nil {
 		t.Fatal(err)
@@ -200,7 +200,7 @@ func TestInvocationStateCodecPreservesNativeStateAroundPinTransition(t *testing.
 				}),
 			})
 			next, nextGlobal, records, err := runHostRoutesAndPersistAttemptRecords(t.Context(), paths,
-				paths.StatefilePath, current, fixture.claim.Owner(), global, options)
+				current, fixture.claim.Owner(), global, options)
 			if err != nil {
 				t.Fatal(err)
 			}

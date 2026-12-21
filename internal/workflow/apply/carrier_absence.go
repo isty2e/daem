@@ -12,7 +12,6 @@ import (
 	"github.com/isty2e/daem/internal/effect/execute"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	carrierclaimstore "github.com/isty2e/daem/internal/effect/storage/carrierclaim"
-	"github.com/isty2e/daem/internal/operationplan"
 	daempaths "github.com/isty2e/daem/internal/paths"
 	realizationdelegate "github.com/isty2e/daem/internal/realization/delegate"
 	"github.com/isty2e/daem/internal/realization/effectpostcondition"
@@ -246,47 +245,35 @@ func retireAlreadyAbsentProjectClaim(
 	input carrierRemovalInput,
 	action carrierabsence.Action,
 	result *carrierRemovalResult,
-	execution *applyContinuationExecution,
-	ref string,
 ) error {
 	if !action.StateOnly() || action.Claim().Identity().ClaimStore() != durablecarrier.ClaimStoreProjectStatefile {
 		return fmt.Errorf("project carrier retirement requires an already-absent project action")
 	}
-	if err := execution.call(ref+"/forward", operationplan.EffectStepForwardEffect, func() error {
-		if input.ValidateBeforeEffects == nil {
-			return fmt.Errorf("project carrier retirement effect validation is required")
-		}
-		return input.ValidateBeforeEffects(ctx, mutation.PhysicalAuthoritySet{})
-	}); err != nil {
+	if input.ValidateBeforeEffects == nil {
+		return fmt.Errorf("project carrier retirement effect validation is required")
+	}
+	if err := input.ValidateBeforeEffects(ctx, mutation.PhysicalAuthoritySet{}); err != nil {
 		return err
 	}
 	authority := input.StatefileAuthority
-	if authority == nil {
-		return fmt.Errorf("project carrier retirement statefile authority is required")
-	}
-	if err := execution.ensureStatefile(ctx, ref+"/statefile", authority); err != nil {
+	if err := authority.Ensure(ctx); err != nil {
 		return err
 	}
-	if err := execution.validateStatefile(ctx, ref+"/statefile/pre-retirement", authority); err != nil {
+	if err := authority.Validate(ctx); err != nil {
 		return err
 	}
-	if err := execution.call(ref+"/statefile/retirement/publish", operationplan.EffectStepPublishDescendant, func() error {
-		entry, err := authority.EntryForCommit()
-		if err != nil {
-			return err
-		}
-		input.markAttempted()
-		next, err := execute.CommitRetiredProjectCarrierClaims(ctx, filesystem(input), entry, result.State, []durablecarrier.ManagedCarrierClaim{action.Claim()}, input.StatefileCodec)
-		if err != nil {
-			return err
-		}
-		result.State = next
-		result.ActionCount++
-		return nil
-	}); err != nil {
+	entry, err := authority.EntryForCommit()
+	if err != nil {
 		return err
 	}
-	return execution.validateStatefile(ctx, ref+"/statefile/post-retirement", authority)
+	input.markAttempted()
+	next, err := execute.CommitRetiredProjectCarrierClaims(ctx, filesystem(input), entry, result.State, []durablecarrier.ManagedCarrierClaim{action.Claim()}, input.StatefileCodec)
+	if err != nil {
+		return err
+	}
+	result.State = next
+	result.ActionCount++
+	return authority.Validate(ctx)
 }
 
 func retireClaim(
@@ -295,106 +282,65 @@ func retireClaim(
 	action carrierabsence.Action,
 	pending durablecarrier.PendingCarrierRemoval,
 	result *carrierRemovalResult,
-	execution *applyContinuationExecution,
-	ref string,
 ) error {
 	authority := input.StatefileAuthority
 	store := action.Claim().Identity().ClaimStore()
-	if store != durablecarrier.ClaimStoreProjectStatefile && store != durablecarrier.ClaimStoreGlobalRegistry {
+	var expected durablecarrier.GlobalCarrierClaims
+	switch store {
+	case durablecarrier.ClaimStoreGlobalRegistry:
+		if input.RemoveGlobalClaim == nil {
+			return fmt.Errorf("global carrier removal registry capability is required")
+		}
+		var changed bool
+		var err error
+		expected, changed, err = result.GlobalClaims.WithoutClaim(action.Claim())
+		if err != nil {
+			return fmt.Errorf("derive retired global carrier registry: %w", err)
+		}
+		if !changed {
+			return fmt.Errorf("derive retired global carrier registry: exact claim is absent")
+		}
+	case durablecarrier.ClaimStoreProjectStatefile:
+	default:
 		return fmt.Errorf("carrier removal scope %q is unsupported", action.Scope())
 	}
-	var expected durablecarrier.GlobalCarrierClaims
-	if store == durablecarrier.ClaimStoreGlobalRegistry {
-		if err := execution.call(
-			ref+"/derive-global-retirement", operationplan.EffectStepObservation, func() error {
-				if input.RemoveGlobalClaim == nil {
-					return fmt.Errorf("global carrier removal registry capability is required")
-				}
-				var changed bool
-				var err error
-				expected, changed, err = result.GlobalClaims.WithoutClaim(action.Claim())
-				if err != nil {
-					return fmt.Errorf("derive retired global carrier registry: %w", err)
-				}
-				if !changed {
-					return fmt.Errorf("derive retired global carrier registry: exact claim is absent")
-				}
-				return nil
-			},
-		); err != nil {
-			return err
-		}
-	}
-	if err := execution.validateStatefile(ctx, ref+"/statefile/pre-retirement", authority); err != nil {
+
+	if err := authority.Validate(ctx); err != nil {
 		return err
 	}
-	if err := execution.call(ref+"/statefile/retirement/publish", operationplan.EffectStepPublishDescendant, func() error {
-		entry, err := authority.EntryForCommit()
-		if err != nil {
-			return err
-		}
-		input.markAttempted()
-		var next durable.Snapshot
-		if store == durablecarrier.ClaimStoreProjectStatefile {
-			next, err = execute.CommitRetiredProjectCarrierRemoval(
-				ctx,
-				filesystem(input),
-				entry,
-				result.State,
-				pending,
-				input.StatefileCodec,
-			)
-		} else {
-			next, err = execute.CommitClearedGlobalCarrierRemovalPending(
-				ctx,
-				filesystem(input),
-				entry,
-				result.State,
-				pending,
-				input.StatefileCodec,
-			)
-		}
-		if err != nil {
-			return err
-		}
-		result.State = next
-		return nil
-	}); err != nil {
+	entry, err := authority.EntryForCommit()
+	if err != nil {
 		return err
 	}
-	if err := execution.validateStatefile(ctx, ref+"/statefile/post-retirement", authority); err != nil {
+	input.markAttempted()
+	var next durable.Snapshot
+	if store == durablecarrier.ClaimStoreProjectStatefile {
+		next, err = execute.CommitRetiredProjectCarrierRemoval(ctx, filesystem(input), entry, result.State, pending, input.StatefileCodec)
+	} else {
+		next, err = execute.CommitClearedGlobalCarrierRemovalPending(ctx, filesystem(input), entry, result.State, pending, input.StatefileCodec)
+	}
+	if err != nil {
+		return err
+	}
+	result.State = next
+	if err := authority.Validate(ctx); err != nil {
 		return err
 	}
 	if store == durablecarrier.ClaimStoreProjectStatefile {
 		return nil
 	}
-	if err := execution.call(ref+"/global-registry-retirement", operationplan.EffectStepPersistence, func() error {
-		current := result.GlobalClaims
-		registry, err := input.RemoveGlobalClaim(
-			ctx,
-			current,
-			action.Claim(),
-		)
-		if err != nil {
-			result.GlobalClaims, err = globalCarrierClaimsAfterPersistence(
-				current,
-				expected,
-				registry,
-				err,
-			)
-			return fmt.Errorf("retire global carrier claim: %w", err)
-		}
-		if !registry.Equal(expected) {
-			return fmt.Errorf(
-				"retire global carrier claim: registry returned an inexact successor",
-			)
-		}
-		result.GlobalClaims = registry
-		return nil
-	}); err != nil {
-		return err
+
+	current := result.GlobalClaims
+	registry, err := input.RemoveGlobalClaim(ctx, current, action.Claim())
+	if err != nil {
+		result.GlobalClaims, err = globalCarrierClaimsAfterPersistence(current, expected, registry, err)
+		return fmt.Errorf("retire global carrier claim: %w", err)
 	}
-	return execution.validateStatefile(ctx, ref+"/statefile/post-registry", authority)
+	if !registry.Equal(expected) {
+		return fmt.Errorf("retire global carrier claim: registry returned an inexact successor")
+	}
+	result.GlobalClaims = registry
+	return authority.Validate(ctx)
 }
 
 func runAfterCarrierClaimRetirements(
@@ -472,7 +418,6 @@ func runCarrierClaimRetirements(
 	}
 	removalInput := carrierRemovalInput{
 		Paths:                  paths,
-		StatePath:              stateResult.StatePath,
 		SelectedRoot:           paths.ManifestRoot,
 		Current:                stateResult.State,
 		StatefileCodec:         options.physicalStateCodec,

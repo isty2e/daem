@@ -267,7 +267,7 @@ func runHostRoutesOrderDelegatesAndPersistAttemptRecords(
 	options runOptions,
 ) (runResult, error) {
 	nextState, nextGlobalClaims, hostRouteAttempts, hostRouteErr := runHostRoutesAndPersistAttemptRecords(
-		ctx, paths, statePath, current, carrierOwner, globalCarrierClaims, options,
+		ctx, paths, current, carrierOwner, globalCarrierClaims, options,
 	)
 	result := runResult{
 		ActionCount:         actionCount,

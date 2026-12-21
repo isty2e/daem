@@ -17,7 +17,6 @@ import (
 	executeconfigrelation "github.com/isty2e/daem/internal/effect/execute/configrelation"
 	"github.com/isty2e/daem/internal/effect/mutation"
 	storagecommit "github.com/isty2e/daem/internal/effect/storage/commit"
-	"github.com/isty2e/daem/internal/operationplan"
 	lock "github.com/isty2e/daem/internal/realization/lock"
 	hostrelation "github.com/isty2e/daem/internal/realization/relation"
 	"github.com/isty2e/daem/internal/reconcile"
@@ -67,29 +66,12 @@ func TestRunScheduledCarrierRemovalsClosesDirectBindingAfterRetirement(t *testin
 	}
 }
 
-func TestRunScheduledCarrierRemovalsClosesDirectBindingOnCursorMismatch(t *testing.T) {
+func TestRunScheduledCarrierRemovalsClosesDirectBindingOnValidationFailure(t *testing.T) {
 	fixture := newOpenCodeDirectWorkflowFixture(t, target.ScopeProject)
 	input := fixture.directInput(t)
 	plan := scheduledCarrierRemovalTestPlan(t, input.Actions)
-	ref := plan.carrierRemovals[0].ref
-
-	var builder operationplan.EffectStructureBuilder
-	mismatched, err := builder.Compile(builder.ForwardPhase(
-		"apply/carrier-removals",
-		operationplan.EffectSequence(
-			compileApplyCheckedStep(
-				&builder,
-				ref+"/prepare-direct",
-				operationplan.EffectStepObservation,
-			),
-			builder.Step(ref+"/bind-direct", operationplan.EffectStepObservation),
-			builder.Step(ref+"/unexpected", operationplan.EffectStepNoOp),
-		),
-	))
-	if err != nil {
-		t.Fatal(err)
-	}
-	plan.carrierRemovalStructure = mismatched
+	cause := errors.New("lost effect authority")
+	input.ValidateBeforeEffects = func(context.Context, mutation.PhysicalAuthoritySet) error { return cause }
 
 	closeCalls := 0
 	input.CloseBoundRemoval = func(removal *executeconfigrelation.BoundRemoval) error {
@@ -97,8 +79,8 @@ func TestRunScheduledCarrierRemovalsClosesDirectBindingOnCursorMismatch(t *testi
 		return removal.Close()
 	}
 	result, err := runScheduledCarrierRemovals(t.Context(), input, plan, plan)
-	if err == nil {
-		t.Fatal("cursor mismatch returned nil error")
+	if !errors.Is(err, cause) {
+		t.Fatalf("validation failure = %v, want %v", err, cause)
 	}
 	if closeCalls != 1 {
 		t.Fatalf("bound removal close calls = %d, want 1", closeCalls)

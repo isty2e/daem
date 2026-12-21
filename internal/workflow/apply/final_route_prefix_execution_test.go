@@ -43,7 +43,6 @@ func TestScheduledFinalRoutePrefixPersistsRejectionBeforeAcceptedSiblingHost(t *
 	_, _, records, err := runHostRoutesAndPersistAttemptRecords(
 		t.Context(),
 		paths,
-		planned.assessment.StatePath,
 		planned.assessment.CurrentState,
 		planned.assessment.Owner,
 		planned.assessment.GlobalCarrierClaims,
@@ -90,7 +89,6 @@ func TestScheduledFinalRoutePrefixStopsBeforeHostWhenRejectionPublicationFails(t
 	_, _, records, err := runHostRoutesAndPersistAttemptRecords(
 		t.Context(),
 		paths,
-		planned.assessment.StatePath,
 		planned.assessment.CurrentState,
 		planned.assessment.Owner,
 		planned.assessment.GlobalCarrierClaims,
@@ -132,7 +130,6 @@ func TestScheduledFinalRoutePrefixStopsBeforeHostOnDeclarationDrift(t *testing.T
 	_, _, records, err := runHostRoutesAndPersistAttemptRecords(
 		t.Context(),
 		paths,
-		planned.assessment.StatePath,
 		planned.assessment.CurrentState,
 		planned.assessment.Owner,
 		planned.assessment.GlobalCarrierClaims,
@@ -167,7 +164,6 @@ func TestScheduledFinalRoutePrefixStopsBeforeHostOnCancellation(t *testing.T) {
 	_, _, _, err := runHostRoutesAndPersistAttemptRecords(
 		ctx,
 		planned.context.Paths,
-		planned.assessment.StatePath,
 		planned.assessment.CurrentState,
 		planned.assessment.Owner,
 		planned.assessment.GlobalCarrierClaims,
@@ -182,15 +178,13 @@ func TestScheduledFinalRoutePrefixStopsBeforeHostOnCancellation(t *testing.T) {
 }
 
 func TestFinalRoutePrefixPhaseContinuationRequiresEarlierForwardWork(t *testing.T) {
-	if applyCarrierRemovalScheduleHasForward([]applyCarrierScheduleFact{{
-		mode: applyCarrierScheduleNoOp,
-	}}) {
-		t.Fatal("state-only carrier retirement established a forward phase")
-	}
-	if !applyCarrierRemovalScheduleHasForward([]applyCarrierScheduleFact{{
-		mode: applyCarrierScheduleVerifyPending,
-	}}) {
-		t.Fatal("pending-removal verification did not establish a forward phase")
+	for _, mode := range []applyCarrierScheduleMode{applyCarrierScheduleNoOp, applyCarrierScheduleVerifyPending} {
+		plan := compileTestApplyContinuationPlan(t, applyScheduleInput{
+			carrierRemovals: []applyCarrierScheduleFact{{ref: "carrier", mode: mode}},
+		}, false)
+		if plan.finalRoutePlan.phaseEstablished != (mode == applyCarrierScheduleVerifyPending) {
+			t.Fatalf("unexpected forward phase after carrier removal mode %d", mode)
+		}
 	}
 
 	_, base := finalRoutePrefixMixedPlan(t)
@@ -208,20 +202,6 @@ func TestFinalRoutePrefixPhaseContinuationRequiresEarlierForwardWork(t *testing.
 	boundPlan := compileTestApplyContinuationPlan(t, input, true)
 	if !boundPlan.finalRoutePlan.statefileInitiallyBound {
 		t.Fatal("bound final-route statefile authority was not retained in plan identity")
-	}
-}
-
-func TestFinalRoutePrefixCursorRejectsUnderConsumption(t *testing.T) {
-	_, plan := finalRoutePrefixMixedPlan(t)
-	execution, err := newApplyFinalRoutePrefixExecution(plan, plan)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := consumeApplyRoutePreflight(execution, plan.finalRoutePlan.routes[0]); err != nil {
-		t.Fatal(err)
-	}
-	if err := execution.finish(nil); err == nil {
-		t.Fatal("under-consumed final-route prefix finished successfully")
 	}
 }
 
@@ -300,9 +280,6 @@ func compileTestApplyContinuationPlan(
 	plan, err := compileApplyContinuationPlan(&builder, &statefile, input)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if statefile.err != nil {
-		t.Fatal(statefile.err)
 	}
 	return plan
 }

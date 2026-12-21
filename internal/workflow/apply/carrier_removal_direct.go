@@ -8,10 +8,8 @@ import (
 	durablecarrier "github.com/isty2e/daem/internal/assurance/durable/carrier"
 	assurancehostroute "github.com/isty2e/daem/internal/assurance/hostroute"
 	observerelation "github.com/isty2e/daem/internal/assurance/observe/relation"
-	"github.com/isty2e/daem/internal/effect/execute"
 	executeconfigrelation "github.com/isty2e/daem/internal/effect/execute/configrelation"
 	"github.com/isty2e/daem/internal/effect/mutation"
-	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/reconcile/carrierabsence"
 	"github.com/isty2e/daem/internal/target"
 )
@@ -66,130 +64,50 @@ func runDirectProjectionRemoval(
 	input carrierRemovalInput,
 	action carrierabsence.Action,
 	result *carrierRemovalResult,
-	execution *applyContinuationExecution,
-	ref string,
 ) (resultErr error) {
-	var removal executeconfigrelation.RemovalPlan
-	var physicalAuthority mutation.PhysicalAuthoritySet
-	if err := execution.call(ref+"/prepare-direct", operationplan.EffectStepObservation, func() error {
-		var err error
-		removal, err = executeconfigrelation.NewRemovalPlan(
-			executeconfigrelation.RemovalInput{
-				Target:         action.Target(),
-				Scope:          action.Scope(),
-				Carrier:        action.Claim().Identity().Carrier().Family(),
-				Source:         string(action.Claim().Identity().ExpectedRelation().SubjectKey()),
-				AuthorityPaths: input.RelationAuthorityPaths,
-			},
-		)
-		if err != nil {
-			return err
-		}
-		physicalAuthority, err = removal.PhysicalAuthority()
-		return err
-	}); err != nil {
+	removal, err := executeconfigrelation.NewRemovalPlan(executeconfigrelation.RemovalInput{
+		Target:         action.Target(),
+		Scope:          action.Scope(),
+		Carrier:        action.Claim().Identity().Carrier().Family(),
+		Source:         string(action.Claim().Identity().ExpectedRelation().SubjectKey()),
+		AuthorityPaths: input.RelationAuthorityPaths,
+	})
+	if err != nil {
 		return err
 	}
-	var boundRemoval *executeconfigrelation.BoundRemoval
-	closeBound := func() error {
-		if boundRemoval == nil {
-			return nil
-		}
-		held := boundRemoval
-		boundRemoval = nil
-		return input.closeBoundRemoval(held)
-	}
-	defer func() {
-		resultErr = errors.Join(resultErr, closeBound())
-	}()
-	if err := execution.call(ref+"/bind-direct", operationplan.EffectStepObservation, func() error {
-		var err error
-		boundRemoval, err = removal.Bind(input.ProjectRoot, input.SelectedRoot)
-		return err
-	}); err != nil {
+	physicalAuthority, err := removal.PhysicalAuthority()
+	if err != nil {
 		return err
 	}
-	if err := execution.prepareRemovalEffects(ctx, ref, input, physicalAuthority); err != nil {
+	bound, err := removal.Bind(input.ProjectRoot, input.SelectedRoot)
+	if err != nil {
 		return err
 	}
-	stateAuthority := input.StatefileAuthority
-	var baselines durablecarrier.EffectBaselineSet
-	if err := execution.call(ref+"/effect-baselines", operationplan.EffectStepObservation, func() error {
-		var err error
-		baselines, err = durablecarrier.NewEffectBaselineSet(nil)
-		return err
-	}); err != nil {
+	defer func() { resultErr = errors.Join(resultErr, input.closeBoundRemoval(bound)) }()
+
+	if err := prepareRemovalEffects(ctx, input, physicalAuthority); err != nil {
 		return err
 	}
-	var pending durablecarrier.PendingCarrierRemoval
-	if err := execution.call(ref+"/statefile/pending/publish", operationplan.EffectStepPublishDescendant, func() error {
-		entry, err := stateAuthority.EntryForCommit()
-		if err != nil {
-			return err
-		}
-		input.markAttempted()
-		next, nextPending, err := execute.CommitPendingCarrierRemoval(
-			ctx,
-			filesystem(input),
-			entry,
-			result.State,
-			result.GlobalClaims,
-			action,
-			baselines,
-			input.StatefileCodec,
-		)
-		if err != nil {
-			return err
-		}
-		result.State = next
-		pending = nextPending
-		return nil
-	}); err != nil {
+	pending, err := commitPendingRemoval(ctx, input, action, result, durablecarrier.EffectBaselineSet{}, nil)
+	if err != nil {
 		return err
 	}
-	if err := execution.validateStatefile(ctx, ref+"/statefile/pre-effect", stateAuthority); err != nil {
+	if err := input.StatefileAuthority.Validate(ctx); err != nil {
 		return fmt.Errorf("validate StateDir before direct carrier removal: %w", err)
 	}
-	if err := execution.call(ref+"/effect", operationplan.EffectStepPersistence, func() error {
-		_, err := boundRemoval.Execute(ctx, filesystem(input))
-		if err != nil {
-			return fmt.Errorf("execute direct config relation removal: %w", err)
-		}
-		return nil
-	}); err != nil {
+	if _, err := bound.Execute(ctx, filesystem(input)); err != nil {
+		return fmt.Errorf("execute direct config relation removal: %w", err)
+	}
+	if err := input.StatefileAuthority.Validate(ctx); err != nil {
 		return err
 	}
-	if err := execution.validateStatefile(ctx, ref+"/statefile/post-effect", stateAuthority); err != nil {
+	if err := validateRetainedRemovalBoundary(ctx, input); err != nil {
 		return err
 	}
-	if err := execution.call(ref+"/retained-boundary", operationplan.EffectStepObservation, func() error {
-		return validateRetainedRemovalBoundary(ctx, input)
-	}); err != nil {
+	if err := verifyCurrentRemovalPostconditions(ctx, input, action, pending, result); err != nil {
 		return err
 	}
-	if err := execution.call(ref+"/verify-current", operationplan.EffectStepObservation, func() error {
-		return verifyCurrentRemovalPostconditions(
-			ctx,
-			input,
-			action,
-			pending,
-			result,
-		)
-	}); err != nil {
-		return err
-	}
-	if err := retireClaim(
-		ctx,
-		input,
-		action,
-		pending,
-		result,
-		execution,
-		ref,
-	); err != nil {
-		return err
-	}
-	return execution.call(ref+"/bound-close", operationplan.EffectStepCleanup, closeBound)
+	return retireClaim(ctx, input, action, pending, result)
 }
 
 func verifyCurrentRemovalPostconditions(

@@ -16,8 +16,7 @@ import (
 )
 
 // applyForwardEffectSchedule binds the reserved work across replans. Full and
-// final are priced and compared; only the core, carrier removals and final
-// route prefix drive execution cursors.
+// final are priced and compared; only the core drives an execution cursor.
 type applyForwardEffectSchedule struct {
 	full           operationplan.EffectStructure
 	final          operationplan.EffectStructure
@@ -26,6 +25,65 @@ type applyForwardEffectSchedule struct {
 	effectPlan     applyprogram.Plan
 	managedSuffix  *nativeoperation.NativeManagedSuffixShape
 	delegateSuffix *nativeoperation.NativeManagedSuffixShape
+}
+
+type applyContinuationPlan struct {
+	segment                 operationplan.EffectNode
+	structure               operationplan.EffectStructure
+	phaseEstablished        bool
+	carrierPhaseEstablished bool
+	statefileInitiallyBound bool
+	carrierRemovals         []applyCarrierScheduleFact
+	finalRoutePlan          applyFinalRoutePlan
+	available               bool
+}
+
+func (plan applyContinuationPlan) scheduledRemovals() []applyCarrierScheduleFact {
+	removals := make([]applyCarrierScheduleFact, 0, len(plan.carrierRemovals))
+	for _, removal := range plan.carrierRemovals {
+		if removal.mode != applyCarrierScheduleNone {
+			removals = append(removals, removal)
+		}
+	}
+	return removals
+}
+
+func bindApplyContinuationPlans(reconciliation reconcile.Result, prepared, current applyContinuationPlan) error {
+	if err := bindApplyFinalRoutePlans(prepared, current); err != nil {
+		return err
+	}
+	_, err := bindCarrierRemovalPlans(reconciliation.CarrierAbsences(), prepared, current)
+	return err
+}
+
+func (plan applyContinuationPlan) equal(other applyContinuationPlan) bool {
+	return plan.statefileInitiallyBound == other.statefileInitiallyBound &&
+		plan.phaseEstablished == other.phaseEstablished &&
+		plan.carrierPhaseEstablished == other.carrierPhaseEstablished &&
+		plan.structure.Equal(other.structure) &&
+		carrierRemovalScheduleFactsEqual(plan.carrierRemovals, other.carrierRemovals) &&
+		plan.finalRoutePlan.equal(other.finalRoutePlan)
+}
+
+func carrierRemovalScheduleFactsEqual(
+	left []applyCarrierScheduleFact,
+	right []applyCarrierScheduleFact,
+) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		leftFact := left[index]
+		rightFact := right[index]
+		if leftFact.ref != rightFact.ref ||
+			leftFact.action.Compare(rightFact.action) != 0 ||
+			!leftFact.fingerprint.Equal(rightFact.fingerprint) ||
+			leftFact.mode != rightFact.mode ||
+			leftFact.claimStore != rightFact.claimStore {
+			return false
+		}
+	}
+	return true
 }
 
 type applyFinalScheduleBinding struct {

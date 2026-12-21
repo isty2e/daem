@@ -304,7 +304,6 @@ func (fixture *workflowFixture) inputFor(t *testing.T, actions []carrierabsence.
 	fixture.validateStateDir = effects.forward.ValidateStateDir
 	return carrierRemovalInput{
 		StatefileCodec: statefile.DefaultPhysicalCodec(),
-		StatePath:      fixture.statePath,
 		SelectedRoot:   fixture.root,
 		Current:        fixture.current,
 		GlobalClaims:   fixture.globalClaims,
@@ -379,7 +378,6 @@ func (fixture *workflowFixture) inputFor(t *testing.T, actions []carrierabsence.
 		},
 		ValidateBeforeEffects: effects.ValidateBefore,
 		StatefileAuthority:    effects.authority,
-		Clock:                 func() time.Time { return time.Unix(123, 0).UTC() },
 	}
 }
 

@@ -189,7 +189,7 @@ func bindApplyFinalRoutePlans(
 	prepared applyContinuationPlan,
 	current applyContinuationPlan,
 ) error {
-	if !prepared.finalRoutePlan.available || !current.finalRoutePlan.available {
+	if !prepared.available || !current.available || !prepared.finalRoutePlan.available || !current.finalRoutePlan.available {
 		return fmt.Errorf("final host route plan is unavailable")
 	}
 	if !prepared.finalRoutePlan.equal(current.finalRoutePlan) {

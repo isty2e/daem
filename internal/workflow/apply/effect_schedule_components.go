@@ -90,9 +90,6 @@ func compileApplySchedule(
 		return applyForwardEffectSchedule{}, err
 	}
 	finalNode := compileApplyFinalSchedule(&builder, input, continuation.segment)
-	if statefile.err != nil {
-		return applyForwardEffectSchedule{}, statefile.err
-	}
 	finalPhase := builder.ForwardPhase("apply/final", finalNode)
 	finalStructure, err := builder.Compile(finalPhase)
 	if err != nil {
@@ -176,94 +173,6 @@ func compileApplyContinuationPlan(
 	input applyScheduleInput,
 ) (applyContinuationPlan, error) {
 	initiallyBound := statefile.bound
-	schedule := compileApplyContinuationSchedule(
-		builder,
-		statefile,
-		input,
-	)
-	finalRoutePlan, err := compileApplyFinalRoutePlan(
-		input.finalRoutes,
-		schedule.finalRoutePhaseEstablished,
-		schedule.finalRoutePrefixStatefileInitiallyBound,
-	)
-	if err != nil {
-		return applyContinuationPlan{}, err
-	}
-	carrierRemovalStructure, err := builder.Compile(builder.ForwardPhase(
-		"apply/carrier-removals",
-		schedule.carrierRemovals,
-	))
-	if err != nil {
-		return applyContinuationPlan{}, err
-	}
-	finalRoutePrefix := schedule.finalRoutePrefix
-	if schedule.finalRoutePrefixHasForward {
-		finalRoutePrefix = builder.ForwardPhase(
-			"apply/final-routes/pre-host-prefix",
-			finalRoutePrefix,
-		)
-	}
-	finalRoutePrefixStructure, err := builder.Compile(finalRoutePrefix)
-	if err != nil {
-		return applyContinuationPlan{}, err
-	}
-	structure, err := builder.Compile(builder.ForwardPhase(
-		"apply/continuation",
-		schedule.segment,
-	))
-	if err != nil {
-		return applyContinuationPlan{}, err
-	}
-	return applyContinuationPlan{
-		segment:                   schedule.segment,
-		structure:                 structure,
-		phaseEstablished:          input.coreChanged,
-		carrierRemovalStructure:   carrierRemovalStructure,
-		carrierPhaseEstablished:   input.coreChanged || input.hasGlobalRetirement,
-		finalRoutePrefixStructure: finalRoutePrefixStructure,
-		statefileInitiallyBound:   initiallyBound,
-		carrierRemovals:           append([]applyCarrierScheduleFact(nil), input.carrierRemovals...),
-		finalRoutePlan:            finalRoutePlan,
-		available:                 true,
-	}, nil
-}
-
-type compiledApplyContinuationSchedule struct {
-	segment                                 operationplan.EffectNode
-	carrierRemovals                         operationplan.EffectNode
-	finalRoutePrefix                        operationplan.EffectNode
-	finalRoutePrefixHasForward              bool
-	finalRoutePhaseEstablished              bool
-	finalRoutePrefixStatefileInitiallyBound bool
-}
-
-func compileApplyFinalSchedule(
-	builder *operationplan.EffectStructureBuilder,
-	input applyScheduleInput,
-	continuation operationplan.EffectNode,
-) operationplan.EffectNode {
-	nodes := make([]operationplan.EffectNode, 0, 3)
-	nodes = append(nodes, builder.Step(
-		"apply/effect-segment",
-		operationplan.EffectStepNoOp,
-	))
-	if input.coreChanged {
-		nodes = append(nodes, input.core)
-	} else {
-		nodes = append(nodes, builder.Step(
-			"apply/effect-segment/no-change",
-			operationplan.EffectStepNoOp,
-		))
-	}
-	nodes = append(nodes, continuation)
-	return operationplan.EffectSequence(nodes...)
-}
-
-func compileApplyContinuationSchedule(
-	builder *operationplan.EffectStructureBuilder,
-	statefile *applyStatefileSchedule,
-	input applyScheduleInput,
-) compiledApplyContinuationSchedule {
 	nodes := make([]operationplan.EffectNode, 0, 7)
 	if input.hasGlobalRetirement {
 		prefix := input.globalRetirementPrefix
@@ -275,22 +184,28 @@ func compileApplyContinuationSchedule(
 			prefix,
 		))
 	}
-	carrierRemovals := compileApplyCarrierRemovalSchedules(
-		builder,
-		statefile,
-		input.carrierRemovals,
-	)
-	nodes = append(nodes, carrierRemovals)
-	finalRoutePhaseEstablished := input.coreChanged ||
-		input.hasGlobalRetirement ||
-		applyCarrierRemovalScheduleHasForward(input.carrierRemovals)
-	finalRouteStatefileInitiallyBound := statefile.bound
-	finalRoutes := compileApplyFinalRouteSchedule(
-		builder,
-		statefile,
-		input.finalRoutes,
-	)
-	nodes = append(nodes, finalRoutes.whole...)
+
+	carrierPhaseEstablished := input.coreChanged || input.hasGlobalRetirement
+	finalRoutePhaseEstablished := carrierPhaseEstablished
+	for _, removal := range input.carrierRemovals {
+		switch removal.mode {
+		case applyCarrierScheduleNone:
+			continue
+		case applyCarrierScheduleNoOp:
+			nodes = append(nodes, builder.Step(removal.ref+"/no-op", operationplan.EffectStepNoOp))
+		case applyCarrierScheduleRetireProject, applyCarrierScheduleVerifyPending,
+			applyCarrierScheduleHostRoute, applyCarrierScheduleDirectProjection:
+			finalRoutePhaseEstablished = true
+			nodes = append(nodes, compileApplyCarrierRemovalSchedule(builder, statefile, removal))
+		default:
+			return applyContinuationPlan{}, fmt.Errorf("apply carrier removal mode %d is invalid", removal.mode)
+		}
+	}
+	finalRoutePlan, err := compileApplyFinalRoutePlan(input.finalRoutes, finalRoutePhaseEstablished, statefile.bound)
+	if err != nil {
+		return applyContinuationPlan{}, err
+	}
+	nodes = append(nodes, compileApplyFinalRouteSchedule(builder, statefile, input.finalRoutes)...)
 	if input.managedSuffix != nil {
 		nodes = append(
 			nodes,
@@ -325,45 +240,43 @@ func compileApplyContinuationSchedule(
 			"apply/global-claim-adoptions",
 		))
 	}
-	return compiledApplyContinuationSchedule{
-		segment:                                 operationplan.EffectSequence(nodes...),
-		carrierRemovals:                         carrierRemovals,
-		finalRoutePrefix:                        operationplan.EffectSequence(finalRoutes.prefix...),
-		finalRoutePrefixHasForward:              finalRoutes.hasForward,
-		finalRoutePhaseEstablished:              finalRoutePhaseEstablished,
-		finalRoutePrefixStatefileInitiallyBound: finalRouteStatefileInitiallyBound,
+
+	segment := operationplan.EffectSequence(nodes...)
+	structure, err := builder.Compile(builder.ForwardPhase("apply/continuation", segment))
+	if err != nil {
+		return applyContinuationPlan{}, err
 	}
+	return applyContinuationPlan{
+		segment:                 segment,
+		structure:               structure,
+		phaseEstablished:        input.coreChanged,
+		carrierPhaseEstablished: carrierPhaseEstablished,
+		statefileInitiallyBound: initiallyBound,
+		carrierRemovals:         append([]applyCarrierScheduleFact(nil), input.carrierRemovals...),
+		finalRoutePlan:          finalRoutePlan,
+		available:               true,
+	}, nil
 }
 
-func applyCarrierRemovalScheduleHasForward(removals []applyCarrierScheduleFact) bool {
-	for _, removal := range removals {
-		switch removal.mode {
-		case applyCarrierScheduleRetireProject,
-			applyCarrierScheduleVerifyPending,
-			applyCarrierScheduleHostRoute,
-			applyCarrierScheduleDirectProjection:
-			return true
-		}
-	}
-	return false
-}
-
-func compileApplyCarrierRemovalSchedules(
+func compileApplyFinalSchedule(
 	builder *operationplan.EffectStructureBuilder,
-	statefile *applyStatefileSchedule,
-	removals []applyCarrierScheduleFact,
+	input applyScheduleInput,
+	continuation operationplan.EffectNode,
 ) operationplan.EffectNode {
-	nodes := make([]operationplan.EffectNode, 0, len(removals))
-	for _, removal := range removals {
-		if removal.mode == applyCarrierScheduleNone {
-			continue
-		}
-		nodes = append(nodes, compileApplyCarrierRemovalSchedule(
-			builder,
-			statefile,
-			removal,
+	nodes := make([]operationplan.EffectNode, 0, 3)
+	nodes = append(nodes, builder.Step(
+		"apply/effect-segment",
+		operationplan.EffectStepNoOp,
+	))
+	if input.coreChanged {
+		nodes = append(nodes, input.core)
+	} else {
+		nodes = append(nodes, builder.Step(
+			"apply/effect-segment/no-change",
+			operationplan.EffectStepNoOp,
 		))
 	}
+	nodes = append(nodes, continuation)
 	return operationplan.EffectSequence(nodes...)
 }
 
@@ -378,142 +291,52 @@ func compileApplyGlobalCarrierBatchSettlementSchedule(
 	)
 }
 
-type compiledApplyFinalRouteSchedule struct {
-	whole      []operationplan.EffectNode
-	prefix     []operationplan.EffectNode
-	hasForward bool
-}
-
 func compileApplyFinalRouteSchedule(
 	builder *operationplan.EffectStructureBuilder,
 	statefile *applyStatefileSchedule,
 	routes []applyRouteScheduleFact,
-) compiledApplyFinalRouteSchedule {
-	preflightRejected := false
-	preflightNodes := make([]operationplan.EffectNode, 0, len(routes))
-	promotions := make([]applyRouteScheduleFact, 0, len(routes))
-	prepared := make([]applyRouteScheduleFact, 0, len(routes))
+) []operationplan.EffectNode {
+	var rejected, promotions bool
 	for _, route := range routes {
-		if route.work.InvokesHost {
-			preflightNodes = append(preflightNodes, operationplan.EffectSequence(
-				builder.Step(route.ref+"/preflight", operationplan.EffectStepObservation),
-				builder.Choice(
-					route.ref+"/preflight-outcome",
-					builder.Step(route.ref+"/preflight-accepted", operationplan.EffectStepNoOp),
-					builder.Step(route.ref+"/preflight-rejected", operationplan.EffectStepNoOp),
-				),
-			))
-		}
-		switch {
-		case route.work.InvokesHost && route.preflight.rejected():
-			preflightRejected = true
-		case route.work.InvokesHost:
-			prepared = append(prepared, route)
-		case route.work.Promotion:
-			promotions = append(promotions, route)
-		}
-	}
-	if !preflightRejected && len(promotions) == 0 && len(prepared) == 0 {
-		return compiledApplyFinalRouteSchedule{}
+		rejected = rejected || route.work.InvokesHost && route.preflight.rejected()
+		promotions = promotions || route.work.Promotion
 	}
 
-	prefix := make([]operationplan.EffectNode, 0, len(preflightNodes)+len(promotions)+5)
-	prefix = append(prefix, preflightNodes...)
-	prefix = append(prefix, compileApplyCheckedStep(
-		builder,
-		"apply/final-routes/initial-project-root",
-		operationplan.EffectStepObservation,
-	))
-	hasForward := false
-	if preflightRejected || len(promotions) != 0 {
-		hasForward = true
-		prefix = append(
-			prefix,
-			compileApplyCheckedStep(
-				builder,
-				"apply/final-routes/preflight-state/forward",
-				operationplan.EffectStepForwardEffect,
-			),
-			statefile.checkedEnsure("apply/final-routes/preflight-state/statefile"),
+	var nodes []operationplan.EffectNode
+	if rejected || promotions {
+		nodes = append(
+			nodes,
+			builder.Step("apply/final-routes/preflight-state/forward", operationplan.EffectStepForwardEffect),
+			statefile.ensure("apply/final-routes/preflight-state/statefile"),
 		)
 	}
-	if preflightRejected {
-		prefix = append(
-			prefix,
-			statefile.checkedPublication("apply/final-routes/preflight-records"),
-			statefile.checkedValidation("apply/final-routes/preflight-records"),
-			compileApplyCheckedStep(
-				builder,
-				"apply/final-routes/preflight-declarations",
-				operationplan.EffectStepObservation,
-			),
-			compileApplyCheckedStep(
-				builder,
-				"apply/final-routes/preflight-project-root",
-				operationplan.EffectStepObservation,
-			),
+	if rejected {
+		// All rejected preflights are published in one batch before promotions.
+		nodes = append(
+			nodes,
+			builder.Step("apply/final-routes/preflight-records", operationplan.EffectStepPublishDescendant),
+			builder.Step("apply/final-routes/post-preflight", operationplan.EffectStepValidateDescendant),
 		)
 	}
-	for _, route := range promotions {
-		prefix = append(prefix, compileApplyRoutePromotionSchedule(builder, statefile, route))
+	for _, route := range routes {
+		if route.work.Promotion {
+			nodes = append(nodes, globalPromotionSchedule(builder, route.ref))
+		}
 	}
-	nodes := append([]operationplan.EffectNode(nil), prefix...)
-	for _, route := range prepared {
-		nodes = append(nodes, compileApplyPreparedRouteSchedule(builder, statefile, route))
+	for _, route := range routes {
+		if route.work.InvokesHost && !route.preflight.rejected() {
+			nodes = append(nodes, compileApplyPreparedRouteSchedule(builder, statefile, route))
+		}
 	}
-	return compiledApplyFinalRouteSchedule{
-		whole:      nodes,
-		prefix:     prefix,
-		hasForward: hasForward,
-	}
+	return nodes
 }
 
-func compileApplyRoutePromotionSchedule(
-	builder *operationplan.EffectStructureBuilder,
-	statefile *applyStatefileSchedule,
-	route applyRouteScheduleFact,
-) operationplan.EffectNode {
-	ref := route.ref
+func globalPromotionSchedule(builder *operationplan.EffectStructureBuilder, ref string) operationplan.EffectNode {
 	return operationplan.EffectSequence(
-		compileApplyCheckedStep(
-			builder,
-			ref+"/declarations-before-registry",
-			operationplan.EffectStepObservation,
-		),
-		compileApplyCheckedStep(
-			builder,
-			ref+"/project-root-before-registry",
-			operationplan.EffectStepObservation,
-		),
-		statefile.checkedValidation(ref+"/statefile/pre-registry"),
-		compileApplyCheckedStep(
-			builder,
-			ref+"/global-registry",
-			operationplan.EffectStepPersistence,
-		),
-		statefile.checkedValidation(ref+"/statefile/post-registry"),
-		compileApplyCheckedStep(
-			builder,
-			ref+"/registry-visibility",
-			operationplan.EffectStepObservation,
-		),
-		statefile.checkedPublication(ref+"/statefile/project-claim"),
-		statefile.checkedValidation(ref+"/statefile/post-claim"),
-		compileApplyCheckedStep(
-			builder,
-			ref+"/statefile-visibility",
-			operationplan.EffectStepObservation,
-		),
-		compileApplyCheckedStep(
-			builder,
-			ref+"/project-root-after-claim",
-			operationplan.EffectStepObservation,
-		),
-		compileApplyCheckedStep(
-			builder,
-			ref+"/declarations-after-claim",
-			operationplan.EffectStepObservation,
-		),
+		builder.Step(ref+"/statefile/pre-global-registry", operationplan.EffectStepValidateDescendant),
+		builder.Step(ref+"/statefile/post-global-registry", operationplan.EffectStepValidateDescendant),
+		builder.Step(ref+"/statefile/global-claim", operationplan.EffectStepPublishDescendant),
+		builder.Step(ref+"/statefile/post-global-claim", operationplan.EffectStepValidateDescendant),
 	)
 }
 
@@ -538,10 +361,7 @@ func compileApplyPreparedRouteSchedule(
 	if route.work.Global {
 		claim = operationplan.EffectSequence(
 			validate("pre-global-claim"),
-			validate("pre-global-registry"),
-			validate("post-global-registry"),
-			publish("global-claim"),
-			validate("post-global-claim"),
+			globalPromotionSchedule(builder, route.ref),
 		)
 	} else {
 		claim = operationplan.EffectSequence(validate("pre-project-claim"), publish("project-claim"))
@@ -567,288 +387,32 @@ func compileApplyCarrierRemovalSchedule(
 	statefile *applyStatefileSchedule,
 	removal applyCarrierScheduleFact,
 ) operationplan.EffectNode {
-	switch removal.mode {
-	case applyCarrierScheduleRetireProject:
-		return operationplan.EffectSequence(
-			compileApplyCheckedStep(
-				builder,
-				removal.ref+"/forward",
-				operationplan.EffectStepForwardEffect,
-			),
-			statefile.checkedEnsure(removal.ref+"/statefile"),
-			compileApplyCarrierRetirementSchedule(builder, statefile, removal),
-		)
-	case applyCarrierScheduleVerifyPending:
-		return operationplan.EffectSequence(
-			compileApplyCheckedStep(
-				builder,
-				removal.ref+"/verify-current",
-				operationplan.EffectStepObservation,
-			),
-			compileApplyCheckedStep(
-				builder,
-				removal.ref+"/forward",
-				operationplan.EffectStepForwardEffect,
-			),
-			statefile.checkedEnsure(removal.ref+"/statefile"),
-			compileApplyCarrierRetirementSchedule(builder, statefile, removal),
-		)
-	case applyCarrierScheduleDirectProjection:
-		return operationplan.EffectSequence(
-			compileApplyCheckedStep(
-				builder,
-				removal.ref+"/prepare-direct",
-				operationplan.EffectStepObservation,
-			),
-			compileApplyCheckedStep(
-				builder,
-				removal.ref+"/bind-direct",
-				operationplan.EffectStepObservation,
-			),
-			compileApplyCheckedStep(
-				builder,
-				removal.ref+"/forward",
-				operationplan.EffectStepForwardEffect,
-			),
-			statefile.checkedEnsure(removal.ref+"/statefile"),
-			compileApplyCheckedStep(
-				builder,
-				removal.ref+"/effect-baselines",
-				operationplan.EffectStepObservation,
-			),
-			statefile.checkedPublication(removal.ref+"/statefile/pending"),
-			statefile.checkedValidation(removal.ref+"/statefile/pre-effect"),
-			compileApplyCheckedStep(
-				builder,
-				removal.ref+"/effect",
-				operationplan.EffectStepPersistence,
-			),
-			statefile.checkedValidation(removal.ref+"/statefile/post-effect"),
-			compileApplyCheckedStep(
-				builder,
-				removal.ref+"/retained-boundary",
-				operationplan.EffectStepObservation,
-			),
-			compileApplyCheckedStep(
-				builder,
-				removal.ref+"/verify-current",
-				operationplan.EffectStepObservation,
-			),
-			compileApplyCarrierRetirementSchedule(builder, statefile, removal),
-			compileApplyCheckedStep(
-				builder,
-				removal.ref+"/bound-close",
-				operationplan.EffectStepCleanup,
-			),
-		)
-	case applyCarrierScheduleHostRoute:
-		return compileApplyCarrierHostRouteSchedule(builder, statefile, removal)
-	case applyCarrierScheduleNoOp:
-		return builder.Step(removal.ref+"/no-op", operationplan.EffectStepNoOp)
-	case applyCarrierScheduleNone:
-		return operationplan.EffectSequence()
-	default:
-		if statefile.err == nil {
-			statefile.err = fmt.Errorf("apply carrier removal mode %d is invalid", removal.mode)
-		}
-		return operationplan.EffectSequence()
+	// Only a completed removal can reach the next action. A rejected command
+	// or missing binding records one attempt without publishing pending state
+	// or retiring a claim, so the full path covers both failures.
+	ref := removal.ref
+	if removal.mode == applyCarrierScheduleVerifyPending {
+		ref += "/verify-pending"
 	}
-}
-
-func compileApplyCarrierHostRouteSchedule(
-	builder *operationplan.EffectStructureBuilder,
-	statefile *applyStatefileSchedule,
-	removal applyCarrierScheduleFact,
-) operationplan.EffectNode {
-	// Only the bound path can continue to the next removal.
-	preflightStatefile := *statefile
-	preflightRef := removal.ref + "/preflight-rejected"
-	preflightRejected := operationplan.EffectSequence(
-		compileApplyCheckedStep(
-			builder,
-			preflightRef+"/record",
-			operationplan.EffectStepObservation,
-		),
-		compileApplyCheckedStep(
-			builder,
-			preflightRef+"/forward",
-			operationplan.EffectStepForwardEffect,
-		),
-		preflightStatefile.checkedEnsure(preflightRef+"/statefile"),
-		compileApplyCarrierAttemptPersistenceSchedule(
-			builder,
-			&preflightStatefile,
-			preflightRef+"/attempt",
-		),
-		builder.Step(preflightRef+"/failure", operationplan.EffectStepTerminal),
-	)
-
-	missingBindingStatefile := *statefile
-	missingBinding := compileApplyCarrierMissingBindingSchedule(
-		builder,
-		&missingBindingStatefile,
-		removal,
-	)
-	prepared := compileApplyCarrierPreparedHostSchedule(builder, statefile, removal)
-
-	return operationplan.EffectSequence(
-		builder.Step(removal.ref+"/preflight", operationplan.EffectStepObservation),
-		builder.Choice(
-			removal.ref+"/preflight-outcome",
-			preflightRejected,
-			operationplan.EffectSequence(
-				builder.Step(removal.ref+"/binding", operationplan.EffectStepObservation),
-				builder.Choice(
-					removal.ref+"/binding-outcome",
-					missingBinding,
-					prepared,
-				),
-			),
-		),
-	)
-}
-
-func compileApplyCarrierMissingBindingSchedule(
-	builder *operationplan.EffectStructureBuilder,
-	statefile *applyStatefileSchedule,
-	removal applyCarrierScheduleFact,
-) operationplan.EffectNode {
-	ref := removal.ref + "/binding-failed"
-	return operationplan.EffectSequence(
-		compileApplyCheckedStep(
-			builder,
-			ref+"/forward",
-			operationplan.EffectStepForwardEffect,
-		),
-		statefile.checkedEnsure(ref+"/statefile"),
-		builder.Step(ref+"/host", operationplan.EffectStepExternal),
-		compileApplyCheckedStep(
-			builder,
-			ref+"/classify",
-			operationplan.EffectStepObservation,
-		),
-		compileApplyCarrierAttemptPersistenceSchedule(
-			builder,
-			statefile,
-			ref+"/attempt",
-		),
-		builder.Step(ref+"/failure", operationplan.EffectStepTerminal),
-	)
-}
-
-func compileApplyCarrierPreparedHostSchedule(
-	builder *operationplan.EffectStructureBuilder,
-	statefile *applyStatefileSchedule,
-	removal applyCarrierScheduleFact,
-) operationplan.EffectNode {
-	ref := removal.ref + "/prepared"
-	return operationplan.EffectSequence(
-		compileApplyCheckedStep(
-			builder,
-			ref+"/baselines",
-			operationplan.EffectStepObservation,
-		),
-		compileApplyCheckedStep(
-			builder,
-			ref+"/forward",
-			operationplan.EffectStepForwardEffect,
-		),
-		statefile.checkedEnsure(ref+"/statefile"),
-		statefile.checkedPublication(ref+"/statefile/pending"),
-		compileApplyCheckedStep(
-			builder,
-			ref+"/context-before-host",
-			operationplan.EffectStepObservation,
-		),
-		statefile.checkedValidation(ref+"/statefile/pre-host"),
-		builder.Step(ref+"/host", operationplan.EffectStepExternal),
-		builder.Step(ref+"/statefile/post-host/validate", operationplan.EffectStepValidateDescendant),
-		builder.Choice(
-			ref+"/post-host-outcome",
-			builder.Step(ref+"/post-host-success", operationplan.EffectStepNoOp),
-			operationplan.EffectSequence(
-				builder.Step(
-					ref+"/post-host-failure/classify",
-					operationplan.EffectStepObservation,
-				),
-				builder.Step(ref+"/post-host-failure", operationplan.EffectStepTerminal),
-			),
-			builder.Step(ref+"/post-host-canceled", operationplan.EffectStepTerminal),
-		),
-		builder.Step(
-			ref+"/post-host-observation",
-			operationplan.EffectStepObservation,
-		),
-		builder.Step(ref+"/classify", operationplan.EffectStepObservation),
-		builder.Choice(
-			ref+"/classify-outcome",
-			builder.Step(ref+"/classify-usable", operationplan.EffectStepNoOp),
-			builder.Step(ref+"/classify-failure", operationplan.EffectStepTerminal),
-		),
-		builder.Step(ref+"/retained-boundary", operationplan.EffectStepObservation),
-		compileApplyCheckedStep(
-			builder,
-			ref+"/attempt-record",
-			operationplan.EffectStepObservation,
-		),
-		compileApplyCarrierAttemptPersistenceSchedule(
-			builder,
-			statefile,
-			ref+"/attempt",
-		),
-		builder.Choice(
-			ref+"/attempt-outcome",
-			compileApplyCarrierRetirementSchedule(builder, statefile, removal),
-			builder.Step(
-				ref+"/attempt-failure",
-				operationplan.EffectStepTerminal,
-			),
-		),
-	)
-}
-
-func compileApplyCarrierAttemptPersistenceSchedule(
-	builder *operationplan.EffectStructureBuilder,
-	statefile *applyStatefileSchedule,
-	ref string,
-) operationplan.EffectNode {
-	return operationplan.EffectSequence(
-		statefile.checkedValidation(ref+"/pre-persistence"),
-		statefile.checkedPublication(ref+"/persistence"),
-		statefile.checkedValidation(ref+"/post-persistence"),
-	)
-}
-
-func compileApplyCarrierRetirementSchedule(
-	builder *operationplan.EffectStructureBuilder,
-	statefile *applyStatefileSchedule,
-	removal applyCarrierScheduleFact,
-) operationplan.EffectNode {
+	validate := func(phase string) operationplan.EffectNode {
+		return builder.Step(ref+"/statefile/"+phase, operationplan.EffectStepValidateDescendant)
+	}
+	publish := func(phase string) operationplan.EffectNode {
+		return builder.Step(ref+"/statefile/"+phase, operationplan.EffectStepPublishDescendant)
+	}
 	nodes := []operationplan.EffectNode{
-		statefile.checkedValidation(removal.ref + "/statefile/pre-retirement"),
-		statefile.checkedPublication(removal.ref + "/statefile/retirement"),
-		statefile.checkedValidation(removal.ref + "/statefile/post-retirement"),
+		builder.Step(ref+"/forward", operationplan.EffectStepForwardEffect),
+		statefile.ensure(ref + "/statefile"),
 	}
+	if removal.mode == applyCarrierScheduleHostRoute || removal.mode == applyCarrierScheduleDirectProjection {
+		nodes = append(nodes, publish("pending"), validate("pre-effect"), validate("post-effect"))
+	}
+	if removal.mode == applyCarrierScheduleHostRoute {
+		nodes = append(nodes, validate("pre-attempt"), publish("attempt"), validate("post-attempt"))
+	}
+	nodes = append(nodes, validate("pre-retirement"), publish("retirement"), validate("post-retirement"))
 	if removal.claimStore == durablecarrier.ClaimStoreGlobalRegistry {
-		nodes = append(
-			[]operationplan.EffectNode{
-				compileApplyCheckedStep(
-					builder,
-					removal.ref+"/derive-global-retirement",
-					operationplan.EffectStepObservation,
-				),
-			},
-			nodes...,
-		)
-		nodes = append(
-			nodes,
-			compileApplyCheckedStep(
-				builder,
-				removal.ref+"/global-registry-retirement",
-				operationplan.EffectStepPersistence,
-			),
-			statefile.checkedValidation(removal.ref+"/statefile/post-registry"),
-		)
+		nodes = append(nodes, validate("post-registry"))
 	}
 	return operationplan.EffectSequence(nodes...)
 }
@@ -906,50 +470,9 @@ func compileApplyDelegateSchedule(
 	return operationplan.EffectSequence(nodes...)
 }
 
-func compileApplyCheckedStep(
-	builder *operationplan.EffectStructureBuilder,
-	ref string,
-	kind operationplan.EffectStepKind,
-) operationplan.EffectNode {
-	return operationplan.EffectSequence(
-		builder.Step(ref, kind),
-		compileApplyFailFastChoice(builder, ref+"/outcome"),
-	)
-}
-
-func compileApplyFailFastChoice(
-	builder *operationplan.EffectStructureBuilder,
-	ref string,
-) operationplan.EffectNode {
-	return builder.Choice(
-		ref,
-		builder.Step(ref+"/success", operationplan.EffectStepNoOp),
-		builder.Step(ref+"/failure", operationplan.EffectStepTerminal),
-	)
-}
-
 type applyStatefileSchedule struct {
 	builder *operationplan.EffectStructureBuilder
 	bound   bool
-	err     error
-}
-
-func (schedule *applyStatefileSchedule) checkedEnsure(prefix string) operationplan.EffectNode {
-	if schedule == nil || schedule.builder == nil {
-		return operationplan.EffectSequence()
-	}
-	return operationplan.EffectSequence(
-		schedule.ensure(prefix),
-		compileApplyFailFastChoice(schedule.builder, prefix+"/ensure-outcome"),
-	)
-}
-
-func (schedule *applyStatefileSchedule) checkedValidation(prefix string) operationplan.EffectNode {
-	return compileApplyCheckedStep(schedule.builder, prefix+"/validate", operationplan.EffectStepValidateDescendant)
-}
-
-func (schedule *applyStatefileSchedule) checkedPublication(prefix string) operationplan.EffectNode {
-	return compileApplyCheckedStep(schedule.builder, prefix+"/publish", operationplan.EffectStepPublishDescendant)
 }
 
 func (schedule *applyStatefileSchedule) ensure(prefix string) operationplan.EffectNode {
@@ -975,12 +498,6 @@ func commandCarrierScheduleFacts(current commandPlan) ([]applyCarrierScheduleFac
 		owner = projectCarrierRetirementContinuation
 	}
 	return applyCarrierScheduleFactsForOwner(current.assessment.ReservationReconciliation().CarrierAbsences(), owner)
-}
-
-func applyCarrierScheduleFacts(
-	actions []carrierabsence.Action,
-) ([]applyCarrierScheduleFact, error) {
-	return applyCarrierScheduleFactsForOwner(actions, projectCarrierRetirementCore)
 }
 
 func applyCarrierScheduleFactsForOwner(
