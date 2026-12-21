@@ -248,9 +248,6 @@ func prepareNativeApplyEffectPlan(input NativeApplyInput, work nativeApplyWork) 
 		}
 	}
 	nodes = append(nodes, hostmutation.ForwardEffectNodes(&builder, ordinary.managedSchedule, work.ordinaryAggregates, promotions)...)
-	if err := promotions.RequireComplete(); err != nil {
-		return applyprogram.Plan{}, err
-	}
 	if slices.Contains(work.promoting, true) || ordinary.ownership.IntentCount() != 0 {
 		nodes = append(nodes, applyprogram.CheckedStep(&builder, "apply/native-promoted-preparation", operationplan.EffectStepObservation))
 	}
@@ -262,16 +259,7 @@ func prepareNativeApplyEffectPlan(input NativeApplyInput, work nativeApplyWork) 
 		applyprogram.ForwardObligation(&builder, "apply/native-ownership-finalization", operationplan.EffectStepPersistence),
 	)
 	nodes = append(nodes, applyprogram.JournalRetirementSchedule(&builder)...)
-	segment := operationplan.EffectSequence(nodes...)
-	structure, err := builder.Compile(builder.ForwardPhase("apply-effect/core", segment))
-	if err != nil {
-		return applyprogram.Plan{}, err
-	}
-	failure, err := applyprogram.CompileFailureSettlement(false)
-	if err != nil {
-		return applyprogram.Plan{}, err
-	}
-	return promotions.BindPlan(segment, structure, failure)
+	return promotions.BindPlan(&builder, operationplan.EffectSequence(nodes...))
 }
 
 // ApplyNativeWithEffectPlan settles failed published effects from the observed

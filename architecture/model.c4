@@ -332,11 +332,12 @@ model {
         versioned compatibility decision. Adopt identity bytes, source freshness and rollback evidence remain outside this compiler.
         The compiler does not discover paths, acquire authority, choose an effect, access storage or execute a host.
 
-        Sequences, closed exclusive branches and bounded repetition distinguish visibility, observation, persistence, compensation
-        and cleanup. Choices take the largest count per resource across their branches. Existing
-        bounded segments cover core and failed settlement, carrier settlement/removal, final route prefix and recovery. The final
-        route prefix ends before prepared host commands. These segments do not replace
-        owner-local exact-baseline checks, registry-first publication, retry rules or verified successor preservation.
+        Bounded schedules cover forward Apply work, carrier settlement/removal, the final route prefix and recovery.
+        Choices take the largest count per resource across their branches. After a terminal failure, Apply hands off
+        once to the permitted outcome: stop, roll back claims before journal retirement, or enter guarded recovery.
+        Compensation uses separate visibility checks, not forward capacity. The final route prefix ends before
+        prepared host commands. These schedules do not replace owner-local exact-baseline checks,
+        registry-first publication, retry rules or verified successor preservation.
         A whole-operation cursor is deferred. Revisit on a reproduced ordering or authority defect on a supported path, or an
         approved feature with a bounded design showing why a cursor is preferable to enforcement at the existing owner.
         Existing document, action, repetition and demand limits apply. Revisit a universal structure cap only when a supported

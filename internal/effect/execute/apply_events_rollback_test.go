@@ -114,10 +114,6 @@ func TestApplyActionFailureEmitsRollbackAndCleanup(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "host payload hash") {
 		t.Fatalf("error = %v, want payload hash failure", err)
 	}
-	if strings.Contains(err.Error(), "failure settlement") ||
-		strings.Contains(err.Error(), "effect structure") {
-		t.Fatalf("guarded rollback exposed cursor failure: %v", err)
-	}
 	assertEventKinds(t, events, []executionevent.Kind{
 		executionevent.JournalCaptureStarted,
 		executionevent.JournalCaptured,

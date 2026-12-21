@@ -16,7 +16,6 @@ import (
 	"github.com/isty2e/daem/internal/effect/journal/recovery"
 	journal "github.com/isty2e/daem/internal/effect/journal/recoveryoperation"
 	ownershipmutation "github.com/isty2e/daem/internal/effect/mutation/ownership"
-	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/realization/aggregate"
 )
 
@@ -225,8 +224,6 @@ func loadApplyActivePlanForStateEntries(
 func settlePreHostApplyFailure(
 	ctx context.Context,
 	primary error,
-	kind applyprogram.FailureSettlement,
-	retirementPhase string,
 	paths Paths,
 	currentState durable.Snapshot,
 	authority *mutationAuthority,
@@ -238,7 +235,7 @@ func settlePreHostApplyFailure(
 	gate applyprogram.VisibilityGate,
 	effectExecution *applyprogram.Execution,
 ) error {
-	settlementPrefix, settlementErr := effectExecution.BeginFailureSettlement(kind)
+	failure, settlementErr := effectExecution.HandoffPreHostRollback()
 	if settlementErr != nil {
 		return errors.Join(primary, settlementErr)
 	}
@@ -246,17 +243,17 @@ func settlePreHostApplyFailure(
 		context.WithoutCancel(ctx),
 		registryStore,
 		transitions,
-		effectExecution.CompensationVisibilityGate(
-			gate,
-			settlementPrefix+"/ownership-rollback",
-			operationplan.EffectStepCompensation,
-		),
+		gate,
 	); rollbackErr != nil {
 		return fmt.Errorf(
 			"%w; ownership rollback failed: %w; recovery journal retained; run: daem recover --dry-run",
 			primary,
 			applyprogram.RollbackFailure{Cause: rollbackErr},
 		)
+	}
+	retirementPhase := "before prepared-effect rollback retirement"
+	if failure == applyprogram.FailureClaimPreparation {
+		retirementPhase = "before claim-preparation rollback retirement"
 	}
 	loadRetirementPlan := func(ctx context.Context) (recovery.Plan, error) {
 		return loadCapturedJournalPlanForStateEntries(
@@ -277,11 +274,7 @@ func settlePreHostApplyFailure(
 		events,
 		loadRetirementPlan,
 		stateCodec,
-		effectExecution.CompensationVisibilityGate(
-			gate,
-			settlementPrefix+"/journal-retirement",
-			operationplan.EffectStepRetirement,
-		),
+		gate,
 		nil,
 	); cleanupErr != nil {
 		return fmt.Errorf(
@@ -289,9 +282,6 @@ func settlePreHostApplyFailure(
 			primary,
 			retirementFailureWithRemediation(cleanupErr),
 		)
-	}
-	if settlementErr := effectExecution.CompleteFailureSettlement(kind); settlementErr != nil {
-		return errors.Join(primary, settlementErr)
 	}
 	return primary
 }
@@ -310,11 +300,8 @@ func applyRecoveryErrorWithEvents(
 	gate applyprogram.VisibilityGate,
 	effectExecution *applyprogram.Execution,
 ) error {
-	settlementPrefix, settlementErr := effectExecution.BeginFailureSettlement(
-		applyprogram.SettlementGuardedRecovery,
-	)
-	if settlementErr != nil {
-		return errors.Join(primary, settlementErr)
+	if err := effectExecution.HandoffGuardedRecovery(); err != nil {
+		return errors.Join(primary, err)
 	}
 	events.Emit(executionevent.RollbackRestoreStarted, executionevent.StageRollbackRestore, nil, nil)
 	failRollback := func(stage string, cause error) error {
@@ -325,86 +312,27 @@ func applyRecoveryErrorWithEvents(
 		return fmt.Errorf("%w; %s%w; recovery journal retained; run: daem recover --dry-run", primary, stage, applyprogram.RollbackFailure{Cause: cause})
 	}
 
-	if err := effectExecution.Observe(
-		settlementPrefix+"/progress-classification",
-		applyprogram.FailureUnavailable,
-		func() error {
-			if progress.RequiresRecovery() {
-				return fmt.Errorf("host effect outcome is indeterminate")
-			}
-			return nil
-		},
-	); err != nil {
-		return failRollback("", err)
+	if progress.RequiresRecovery() {
+		return failRollback("", fmt.Errorf("host effect outcome is indeterminate"))
 	}
-
 	recoveryCtx := context.WithoutCancel(ctx)
-	var rollbackEntries []journalrecord.EntrySelection
-	err := effectExecution.Observe(
-		settlementPrefix+"/rollback-selection",
-		applyprogram.FailureUnavailable,
-		func() error {
-			var selectErr error
-			rollbackEntries, selectErr = progress.RollbackEntries(selections)
-			return selectErr
-		},
-	)
+	rollbackEntries, err := progress.RollbackEntries(selections)
 	if err != nil {
 		return failRollback("select guarded rollback entries failed", err)
 	}
-	var plan recovery.Plan
-	err = effectExecution.Observe(
-		settlementPrefix+"/journal-load",
-		applyprogram.FailureUnavailable,
-		func() error {
-			var loadErr error
-			plan, loadErr = loadCapturedJournalPlanForStateEntries(
-				recoveryCtx,
-				paths,
-				currentState,
-				rollbackEntries,
-				authority,
-				stateCodec,
-				codecs,
-				"before guarded rollback",
-			)
-			return loadErr
-		},
+	plan, err := loadCapturedJournalPlanForStateEntries(
+		recoveryCtx, paths, currentState, rollbackEntries, authority, stateCodec, codecs,
+		"before guarded rollback",
 	)
 	if err != nil {
 		return failRollback("load guarded rollback plan failed", err)
 	}
-	if err := effectExecution.Observe(
-		settlementPrefix+"/journal-validation",
-		applyprogram.FailureUnavailable,
-		func() error {
-			if plan.HasErrors() {
-				return fmt.Errorf("guarded rollback is blocked by current evidence")
-			}
-			return nil
-		},
-	); err != nil {
-		return failRollback("", err)
+	if plan.HasErrors() {
+		return failRollback("", fmt.Errorf("guarded rollback is blocked by current evidence"))
 	}
-	var execution *activeRecoveryExecution
-	err = effectExecution.Observe(
-		settlementPrefix+"/execution-compile",
-		applyprogram.FailureUnavailable,
-		func() error {
-			var compileErr error
-			execution, compileErr = newActiveRecoveryExecutionForPlan(
-				plan,
-				activeRecoveryCallerApplySettlement,
-				false,
-			)
-			return compileErr
-		},
-	)
+	execution, err := newActiveRecoveryExecutionForPlan(plan, activeRecoveryCallerApplySettlement, false)
 	if err != nil {
 		return failRollback("compile guarded rollback settlement failed", err)
-	}
-	if err := effectExecution.HandoffGuardedRecovery(); err != nil {
-		return failRollback("handoff guarded rollback settlement failed", err)
 	}
 	if err := executeRecoveryPlanEffects(recoveryCtx, plan, paths, RecoveryOptions{
 		reloadPlan: func(

@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/isty2e/daem/internal/effect/mutation"
-	"github.com/isty2e/daem/internal/operationplan"
 )
 
 func TestScheduledDemandMatchesSuccessfulExecution(t *testing.T) {
@@ -21,12 +20,7 @@ func TestScheduledDemandMatchesSuccessfulExecution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var builder operationplan.EffectStructureBuilder
-	structure, err := builder.Compile(builder.ForwardPhase("apply", plan.Segment()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	demand, err := structure.ReservationDemand()
+	demand, err := plan.ReservationDemand()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,29 +37,5 @@ func TestScheduledDemandMatchesSuccessfulExecution(t *testing.T) {
 	}
 	if validationCalls != maximum {
 		t.Fatalf("forward validation calls = %d, maximum plan = %d", validationCalls, maximum)
-	}
-}
-
-func TestApplyFailureSettlementStructureIsZeroDemandAndHostCountIndependent(t *testing.T) {
-	t.Parallel()
-
-	fixture := newApplyEventFixture(t)
-	one, err := PrepareApplyEffectPlan(fixture.input([]applyEventAction{
-		fixture.createAction("create", "CREATE.md", "created\n"),
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	many, err := PrepareApplyEffectPlan(fixture.input([]applyEventAction{
-		fixture.createAction("first", "FIRST.md", "first\n"),
-		fixture.createAction("second", "SECOND.md", "second\n"),
-		fixture.createAction("third", "THIRD.md", "third\n"),
-		fixture.createAction("fourth", "FOURTH.md", "fourth\n"),
-	}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !one.SameFailurePolicy(many) {
-		t.Fatal("failure settlement structure changed with host action cardinality")
 	}
 }

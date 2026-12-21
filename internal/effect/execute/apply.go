@@ -468,6 +468,12 @@ func ApplyWithEffectPlan(
 		return ApplyResult{}, effectExecution.SettleFailureWithoutCompensation(err)
 	}
 	events.Emit(executionevent.JournalCaptured, executionevent.StageJournalCapture, nil, nil)
+	rollbackBeforeHost := func(primary error) error {
+		return settlePreHostApplyFailure(
+			ctx, primary, input.Paths, input.CurrentState, mutationAuthority, registryStore,
+			ownershipState.Transitions(), events, input.StateCodec, input.Codecs, compensationGate, effectExecution,
+		)
+	}
 	ownershipPreparationGate := effectExecution.VisibilityGate(
 		visibilityGate,
 		"apply/ownership-preparation",
@@ -481,22 +487,7 @@ func ApplyWithEffectPlan(
 		ownershipPreparationGate,
 		mutationAuthority.registryReferences()...,
 	); err != nil {
-		return ApplyResult{}, settlePreHostApplyFailure(
-			ctx,
-			err,
-			applyprogram.SettlementClaimPreparation,
-			"before claim-preparation rollback retirement",
-			input.Paths,
-			input.CurrentState,
-			mutationAuthority,
-			registryStore,
-			ownershipState.Transitions(),
-			events,
-			input.StateCodec,
-			input.Codecs,
-			compensationGate,
-			effectExecution,
-		)
+		return ApplyResult{}, rollbackBeforeHost(err)
 	}
 
 	events.Emit(executionevent.RollbackStageStarted, executionevent.StageRollbackStage, nil, nil)
@@ -515,22 +506,7 @@ func ApplyWithEffectPlan(
 		},
 	); err != nil {
 		events.Emit(executionevent.RollbackStageFailed, executionevent.StageRollbackStage, nil, err)
-		return ApplyResult{}, settlePreHostApplyFailure(
-			ctx,
-			err,
-			applyprogram.SettlementPreparedEffects,
-			"before prepared-effect rollback retirement",
-			input.Paths,
-			input.CurrentState,
-			mutationAuthority,
-			registryStore,
-			ownershipState.Transitions(),
-			events,
-			input.StateCodec,
-			input.Codecs,
-			compensationGate,
-			effectExecution,
-		)
+		return ApplyResult{}, rollbackBeforeHost(err)
 	}
 	events.Emit(executionevent.RollbackStaged, executionevent.StageRollbackStage, nil, nil)
 

@@ -304,9 +304,6 @@ func TestGlobalOwnershipPreparationFailureSettlesClaimAndJournal(t *testing.T) {
 	if !errors.Is(err, wantErr) {
 		t.Fatalf("applyForTest error = %v, want ownership preparation failure", err)
 	}
-	if strings.Contains(err.Error(), "failure settlement") {
-		t.Fatalf("applyForTest error exposed cursor settlement failure: %v", err)
-	}
 	assertOwnershipRegistryClaimCount(t, input.Paths.OwnershipRegistryPath, 0)
 	assertHostMissing(t, fixture.hostConfigPath)
 	assertNoActiveRecoveryOperation(t, input.Paths.RecoveryDir)

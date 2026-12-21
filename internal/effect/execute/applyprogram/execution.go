@@ -3,37 +3,27 @@ package applyprogram
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/isty2e/daem/internal/operationplan"
 	"github.com/isty2e/daem/internal/output/ownership"
 )
 
 type Execution struct {
-	cursor                *operationplan.EffectCursor
-	failureStructure      operationplan.EffectStructure
-	promotionIndexes      map[ownership.LogicalKey]int
-	phase                 applyEffectExecutionPhase
-	pendingForwardFailure bool
-	pendingFailure        ForwardFailure
-	finished              bool
+	cursor           *operationplan.EffectCursor
+	promotionIndexes map[ownership.LogicalKey]int
+	pendingFailure   ForwardFailure
 }
-
-type applyEffectExecutionPhase uint8
-
-const (
-	applyEffectExecutionForward applyEffectExecutionPhase = iota
-	applyEffectExecutionSettlement
-)
 
 type ForwardFailure uint8
 
 const (
-	FailureUnavailable ForwardFailure = iota
+	noFailure ForwardFailure = iota
 	FailureNoCompensation
 	FailureClaimPreparation
 	FailurePreparedEffects
 	FailureGuardedRecovery
-	FailureStatefilePublication
+	failureStatefilePublication
 )
 
 // Begin checks the current plan against the one admitted for execution.
@@ -47,16 +37,12 @@ func Begin(
 	if !expected.valid {
 		return nil, fmt.Errorf("current apply effect plan is unavailable")
 	}
-	if prepared.changed != expected.changed ||
-		!prepared.SameStructure(expected) ||
-		!prepared.SameFailurePolicy(expected) {
+	if prepared.changed != expected.changed || !prepared.SameStructure(expected) {
 		return nil, fmt.Errorf("prepared and current apply effect plans differ")
 	}
 	return &Execution{
 		cursor:           prepared.structure.Begin(),
-		failureStructure: expected.failureStructure,
-		promotionIndexes: clonePromotionIndexes(expected.promotionIndexes),
-		phase:            applyEffectExecutionForward,
+		promotionIndexes: expected.promotionIndexes,
 	}, nil
 }
 
@@ -66,8 +52,11 @@ func (execution *Execution) RunStep(
 	failure ForwardFailure,
 	action func() error,
 ) error {
-	if execution == nil || execution.cursor == nil || execution.finished {
+	if execution == nil || execution.cursor == nil {
 		return fmt.Errorf("apply effect execution is unavailable")
+	}
+	if failure == noFailure {
+		return fmt.Errorf("apply effect step %q requires a failure disposition", id)
 	}
 	if action == nil {
 		return fmt.Errorf("apply effect step %q action is required", id)
@@ -86,10 +75,7 @@ func (execution *Execution) RunStep(
 	outcomeID := id + "/outcome/success"
 	outcomeKind := operationplan.EffectStepNoOp
 	if actionErr != nil {
-		if execution.phase == applyEffectExecutionForward {
-			execution.pendingForwardFailure = true
-			execution.pendingFailure = failure
-		}
+		execution.pendingFailure = failure
 		alternative = 1
 		outcomeID = id + "/outcome/failure"
 		outcomeKind = operationplan.EffectStepTerminal
@@ -126,7 +112,6 @@ func (execution *Execution) VisibilityGate(
 	base.schedule = &applyVisibilityExecution{
 		execution:         execution,
 		id:                id,
-		validation:        operationplan.EffectStepForwardEffect,
 		settlement:        settlement,
 		validationFailure: failure,
 		settlementFailure: failure,
@@ -141,158 +126,54 @@ func (execution *Execution) StatefileVisibilityGate(
 	base.schedule = &applyVisibilityExecution{
 		execution:         execution,
 		id:                "apply/statefile-publication",
-		validation:        operationplan.EffectStepForwardEffect,
 		settlement:        operationplan.EffectStepPersistence,
 		validationFailure: FailureGuardedRecovery,
-		settlementFailure: FailureStatefilePublication,
+		settlementFailure: failureStatefilePublication,
 		acceptanceFailure: FailureNoCompensation,
 	}
 	return base
 }
 
-func (execution *Execution) CompensationVisibilityGate(
-	base VisibilityGate,
-	id string,
-	settlement operationplan.EffectStepKind,
-) VisibilityGate {
-	base.schedule = &applyVisibilityExecution{
-		execution:         execution,
-		id:                id,
-		validation:        operationplan.EffectStepObservation,
-		settlement:        settlement,
-		validationFailure: FailureUnavailable,
-		settlementFailure: FailureUnavailable,
-		acceptanceFailure: FailureUnavailable,
-	}
-	return base
-}
-
-func (execution *Execution) BeginFailureSettlement(
-	kind FailureSettlement,
-) (string, error) {
-	if execution == nil || execution.cursor == nil || execution.finished {
-		return "", fmt.Errorf("apply effect execution is unavailable")
-	}
-	if execution.phase != applyEffectExecutionForward || !execution.pendingForwardFailure {
-		return "", fmt.Errorf("apply forward failure has no terminal settlement handoff")
-	}
-	if !execution.pendingFailure.allows(kind) {
-		return "", fmt.Errorf(
-			"apply forward failure disposition %d does not permit settlement %q",
-			execution.pendingFailure,
-			kind.Reference(),
-		)
-	}
-	alternative, err := kind.alternative()
-	if err != nil {
-		return "", err
-	}
-	settlementCursor := execution.failureStructure.Begin()
-	if err := settlementCursor.SelectAlternative(
-		applyFailureSettlementChoice,
-		alternative,
-	); err != nil {
-		return "", fmt.Errorf("select apply failure settlement: %w", err)
+// A failed forward step may transfer control only once, after the cursor
+// reached its terminal. Recovery has its own authority and schedule.
+func (execution *Execution) handoff(allowed ...ForwardFailure) (ForwardFailure, error) {
+	if execution == nil || execution.cursor == nil || !slices.Contains(allowed, execution.pendingFailure) {
+		return noFailure, fmt.Errorf("apply failure does not permit the requested settlement")
 	}
 	if err := execution.cursor.FinishHandoff(); err != nil {
-		return "", fmt.Errorf("finish apply forward failure handoff: %w", err)
+		return noFailure, fmt.Errorf("finish apply forward failure handoff: %w", err)
 	}
-	execution.cursor = settlementCursor
-	execution.phase = applyEffectExecutionSettlement
-	execution.pendingForwardFailure = false
-	execution.pendingFailure = FailureUnavailable
-	return kind.Reference(), nil
+	execution.cursor = nil
+	return execution.pendingFailure, nil
 }
 
-func (execution *Execution) finishForwardFailure() error {
-	if execution == nil || execution.cursor == nil || execution.finished {
-		return fmt.Errorf("apply effect execution is unavailable")
-	}
-	if execution.phase != applyEffectExecutionForward || !execution.pendingForwardFailure {
-		return fmt.Errorf("apply forward failure has no terminal settlement handoff")
-	}
-	if !execution.pendingFailure.allowsNoCompensation() {
-		return fmt.Errorf(
-			"apply forward failure disposition %d requires an explicit settlement branch",
-			execution.pendingFailure,
-		)
-	}
-	if err := execution.cursor.FinishHandoff(); err != nil {
-		return fmt.Errorf("finish apply forward failure handoff: %w", err)
-	}
-	execution.pendingForwardFailure = false
-	execution.pendingFailure = FailureUnavailable
-	execution.finished = true
-	return nil
-}
-
-func (execution *Execution) SettleFailureWithoutCompensation(
-	primary error,
-) error {
-	if settlementErr := execution.finishForwardFailure(); settlementErr != nil {
-		return errors.Join(primary, settlementErr)
-	}
-	return primary
-}
-
-func (execution *Execution) CompleteFailureSettlement(
-	kind FailureSettlement,
-) error {
-	if execution == nil || execution.cursor == nil || execution.finished {
-		return fmt.Errorf("apply effect execution is unavailable")
-	}
-	if execution.phase != applyEffectExecutionSettlement {
-		return fmt.Errorf("apply failure settlement is not active")
-	}
-	if err := execution.cursor.Consume(
-		kind.Reference()+"/complete",
-		operationplan.EffectStepTerminal,
-	); err != nil {
-		return fmt.Errorf("complete apply failure settlement: %w", err)
-	}
-	if err := execution.cursor.FinishSuccess(); err != nil {
-		return fmt.Errorf("finish apply failure settlement: %w", err)
-	}
-	execution.finished = true
-	return nil
+func (execution *Execution) HandoffPreHostRollback() (ForwardFailure, error) {
+	return execution.handoff(FailureClaimPreparation, FailurePreparedEffects)
 }
 
 func (execution *Execution) HandoffGuardedRecovery() error {
-	if execution == nil || execution.cursor == nil || execution.finished {
-		return fmt.Errorf("apply effect execution is unavailable")
+	_, err := execution.handoff(FailureGuardedRecovery, failureStatefilePublication)
+	return err
+}
+
+func (execution *Execution) SettleFailureWithoutCompensation(primary error) error {
+	if _, err := execution.handoff(FailureNoCompensation, failureStatefilePublication); err != nil {
+		return errors.Join(primary, err)
 	}
-	if execution.phase != applyEffectExecutionSettlement {
-		return fmt.Errorf("apply failure settlement is not active")
-	}
-	if err := execution.cursor.Consume(
-		SettlementGuardedRecovery.Reference()+"/active-recovery-handoff",
-		operationplan.EffectStepTerminal,
-	); err != nil {
-		return fmt.Errorf("handoff guarded apply recovery: %w", err)
-	}
-	if err := execution.cursor.FinishSuccess(); err != nil {
-		return fmt.Errorf("finish guarded apply recovery handoff: %w", err)
-	}
-	execution.finished = true
-	return nil
+	return primary
 }
 
 func (execution *Execution) SelectPromotion(
 	key ownership.LogicalKey,
 	promoted bool,
 ) error {
-	if execution == nil || execution.cursor == nil || execution.finished {
+	if execution == nil || execution.cursor == nil {
 		return fmt.Errorf("apply effect execution is unavailable")
 	}
-	index, present := execution.promotionIndexes[key]
-	if !present {
-		return fmt.Errorf(
-			"apply ownership promotion for %q footprint %s is not scheduled",
-			key.Destination,
-			key.ScopeLabel(),
-		)
+	prefix, err := execution.PromotionReference(key)
+	if err != nil {
+		return err
 	}
-	prefix := OwnershipPromotionReference(index)
 	alternative := 0
 	if promoted {
 		alternative = 1
@@ -324,23 +205,19 @@ func (execution *Execution) PromotionReference(
 }
 
 func (execution *Execution) Finish(primary error) error {
-	if execution == nil || execution.cursor == nil || execution.finished {
+	if execution == nil || execution.cursor == nil {
 		return nil
 	}
-	if execution.phase == applyEffectExecutionForward && execution.pendingForwardFailure {
+	if execution.pendingFailure != noFailure {
 		return fmt.Errorf("apply forward failure settlement was not selected")
 	}
-	if primary != nil {
-		if execution.phase == applyEffectExecutionForward {
-			if abortErr := execution.cursor.AbortBeforeEffect(); abortErr == nil {
-				execution.finished = true
-				return nil
-			}
-		}
+	if primary != nil && execution.cursor.AbortBeforeEffect() == nil {
+		execution.cursor = nil
+		return nil
 	}
 	finishErr := execution.cursor.FinishSuccess()
 	if finishErr == nil {
-		execution.finished = true
+		execution.cursor = nil
 		return nil
 	}
 	if primary == nil {
@@ -352,7 +229,6 @@ func (execution *Execution) Finish(primary error) error {
 type applyVisibilityExecution struct {
 	execution         *Execution
 	id                string
-	validation        operationplan.EffectStepKind
 	settlement        operationplan.EffectStepKind
 	validationFailure ForwardFailure
 	settlementFailure ForwardFailure
@@ -365,7 +241,7 @@ func (execution *applyVisibilityExecution) validate(action func() error) error {
 	}
 	return execution.execution.RunStep(
 		execution.id+"/forward",
-		execution.validation,
+		operationplan.EffectStepForwardEffect,
 		execution.validationFailure,
 		action,
 	)

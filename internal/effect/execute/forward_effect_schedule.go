@@ -53,12 +53,6 @@ func compileApplyEffectPlan(
 	if !transition.changed {
 		return applyprogram.NoOpPlan()
 	}
-	failureStructure, err := applyprogram.CompileFailureSettlement(
-		ownershipState.HasTransitions(),
-	)
-	if err != nil {
-		return applyprogram.Plan{}, err
-	}
 	promotions, err := applyprogram.NewPromotionSchedule(ownershipState.Intents(), !ownershipState.HasTransitions() && ownershipState.IntentCount() != 0)
 	if err != nil {
 		return applyprogram.Plan{}, err
@@ -88,9 +82,6 @@ func compileApplyEffectPlan(
 		operationplan.EffectStepObservation,
 	))
 	nodes = append(nodes, hostmutation.ForwardEffectNodes(&builder, managedSchedule, aggregateEffects, promotions)...)
-	if err := promotions.RequireComplete(); err != nil {
-		return applyprogram.Plan{}, err
-	}
 	nodes = append(
 		nodes,
 		applyprogram.CheckedStep(
@@ -135,10 +126,5 @@ func compileApplyEffectPlan(
 		))
 	}
 	nodes = append(nodes, applyprogram.JournalRetirementSchedule(&builder)...)
-	segment := operationplan.EffectSequence(nodes...)
-	structure, err := builder.Compile(builder.ForwardPhase("apply-effect/core", segment))
-	if err != nil {
-		return applyprogram.Plan{}, err
-	}
-	return promotions.BindPlan(segment, structure, failureStructure)
+	return promotions.BindPlan(&builder, operationplan.EffectSequence(nodes...))
 }

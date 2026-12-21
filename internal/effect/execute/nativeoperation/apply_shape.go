@@ -232,10 +232,6 @@ func (shape NativeManagedSuffixShape) bind(input NativeApplyInput, selection rec
 }
 
 func (shape NativeManagedSuffixShape) requireReservedForwardCapacity(plan applyprogram.Plan) error {
-	if plan.Changed() && !slices.ContainsFunc(shape.plans, plan.SameFailurePolicy) {
-		return fmt.Errorf("narrowed native suffix changes its failure settlement")
-	}
-
 	// Native variants differ in forward effects within one phase. Taking all
 	// promotions and succeeding reaches the bound for each candidate.
 	required, err := plan.ReservationDemand()
